@@ -180,12 +180,16 @@ class SettingsActivity : Activity() {
                 "${it.toInt()} notification${if (it.toInt() == 1) "" else "s"}"
             }) { prefs.feedMax = it.toInt() }
         }
+        switch("Compact notifications", "One slim line per notification", prefs.feedCompact) {
+            prefs.feedCompact = it
+        }
         switch("Include ongoing notifications", "Music players, navigation, downloads and similar", prefs.includeOngoing) {
             prefs.includeOngoing = it
         }
 
         header("Ranking")
         choice("Rank apps by", listOf("Times opened", "Screen time"), prefs.rankBy) { prefs.rankBy = it }
+        choice("List order", listOf("Most used first", "Alphabetical (A–Z)"), prefs.listOrder) { prefs.listOrder = it }
         switch("Keep order steady", "Only re-rank while the screen is off, so apps never move as you reach for them",
             prefs.steadyOrder) { prefs.steadyOrder = it }
         val days = listOf(1, 3, 7, 14, 30)

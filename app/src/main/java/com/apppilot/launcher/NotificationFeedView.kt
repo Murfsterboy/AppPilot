@@ -33,6 +33,8 @@ class NotificationFeedView(context: Context) : LinearLayout(context) {
 
     /** Grows text and icons on tablets. */
     var scale = 1f
+    /** One slim line per notification instead of the three-line card. */
+    var compact = true
 
     private val header = LinearLayout(context).apply {
         orientation = HORIZONTAL
@@ -123,7 +125,7 @@ class NotificationFeedView(context: Context) : LinearLayout(context) {
         val now = System.currentTimeMillis()
         val shown = if (expanded) entries else entries.take(maxItems)
         for (e in shown) list.addView(card(e, now, textColor), LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dpi(6) })
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dpi(if (compact) 4 else 6) })
         addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         val extra = entries.size - maxItems
         if (extra > 0) {
@@ -172,16 +174,46 @@ class NotificationFeedView(context: Context) : LinearLayout(context) {
             orientation = VERTICAL
             addView(meta); addView(head); addView(body)
         }
+        // Compact: one line — bold app name, then title — text, with the time on the right.
+        val line = if (!compact) null else TextView(context).apply {
+            val msg = listOf(e.title, e.text).filter { it.isNotBlank() }.joinToString(" — ")
+            val sb = android.text.SpannableStringBuilder()
+            sb.append(e.appLabel, android.text.style.StyleSpan(Typeface.BOLD), 0)
+            if (msg.isNotEmpty()) sb.append("  ").append(msg)
+            text = sb
+            textSize = 12.5f * scale
+            setTextColor(textColor)
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val ago = if (!compact) null else TextView(context).apply {
+            text = DateUtils.getRelativeTimeSpanString(e.time, now, DateUtils.MINUTE_IN_MILLIS,
+                DateUtils.FORMAT_ABBREV_RELATIVE)
+            textSize = 11f * scale
+            setTextColor(Colors.withAlpha(textColor, 0.6f))
+            isSingleLine = true
+        }
         return LinearLayout(context).apply {
             orientation = HORIZONTAL
-            setPadding((dp(12f) * scale).toInt(), (dp(10f) * scale).toInt(), (dp(12f) * scale).toInt(), (dp(10f) * scale).toInt())
+            val padH = (dp(if (compact) 10f else 12f) * scale).toInt()
+            val padV = (dp(if (compact) 6f else 10f) * scale).toInt()
+            setPadding(padH, padV, padH, padV)
             background = GradientDrawable().apply {
-                cornerRadius = dp(14f) * scale
+                cornerRadius = dp(if (compact) 10f else 14f) * scale
                 setColor(Colors.withAlpha(textColor, 0.08f))
             }
-            val iconPx = (dp(18f) * scale).toInt()
-            addView(icon, LayoutParams(iconPx, iconPx).apply { topMargin = dpi(2); marginEnd = (dp(10f) * scale).toInt() })
-            addView(texts, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            if (compact) {
+                gravity = Gravity.CENTER_VERTICAL
+                val iconPx = (dp(14f) * scale).toInt()
+                addView(icon, LayoutParams(iconPx, iconPx).apply { marginEnd = (dp(8f) * scale).toInt() })
+                addView(line, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                addView(ago, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+                    .apply { marginStart = (dp(8f) * scale).toInt() })
+            } else {
+                val iconPx = (dp(18f) * scale).toInt()
+                addView(icon, LayoutParams(iconPx, iconPx).apply { topMargin = dpi(2); marginEnd = (dp(10f) * scale).toInt() })
+                addView(texts, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            }
             contentDescription = "${e.appLabel}: ${e.summary}"
             setOnClickListener { listener?.onOpen(e) }
             setOnLongClickListener { listener?.onMenu(e); true }

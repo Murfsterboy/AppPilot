@@ -459,6 +459,7 @@ class MainActivity : Activity() {
         date.textSize = 16f * ui
         hint.textSize = 12f * ui
         for (b in listOf(homeBanner, usageBanner, notifBanner)) b.textSize = 13f * ui
+        feed.compact = prefs.feedCompact
         feed.scale = ui
         clock.setTextColor(lt); date.setTextColor(lt); hint.setTextColor(lt)
         clock.visibility = if (prefs.showClock) View.VISIBLE else View.GONE

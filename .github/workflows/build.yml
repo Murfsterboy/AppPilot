@@ -35,11 +35,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete latest --cleanup-tag --yes || true
-          gh release create latest AppPilot.apk \
-            --title "AppPilot – latest build" \
-            --notes "Built from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}. Download AppPilot.apk on your phone and open it to install." \
-            --prerelease --target "$GITHUB_SHA"
+          NOTES="Built from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}. Download AppPilot.apk on your phone and open it to install."
+          # Replace the APK in place when the release exists (deleting it can fail with HTTP 500).
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest AppPilot.apk --clobber
+            gh release edit latest --notes "$NOTES" || true
+          else
+            gh release create latest AppPilot.apk --title "AppPilot – latest build" --notes "$NOTES" \
+              --prerelease --target "$GITHUB_SHA"
+          fi
 
   # Friends-and-family download: only this branch publishes it, and only after the emulator test passes,
   # so other branches can't replace it. Link: releases/download/beta/AppPilot.apk
@@ -57,11 +61,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release delete beta --cleanup-tag --yes || true
-          gh release create beta AppPilot.apk \
-            --title "AppPilot beta (version 1.0.${GITHUB_RUN_NUMBER})" \
-            --notes "Beta for testers, version 1.0.${GITHUB_RUN_NUMBER} (built from ${GITHUB_SHA::7}). Download AppPilot.apk on your Android phone and open it to install. It installs over earlier versions and keeps your settings." \
-            --prerelease --target "$GITHUB_SHA"
+          TITLE="AppPilot beta (version 1.0.${GITHUB_RUN_NUMBER})"
+          NOTES="Beta for testers, version 1.0.${GITHUB_RUN_NUMBER} (built from ${GITHUB_SHA::7}). Download AppPilot.apk on your Android phone and open it to install. It installs over earlier versions and keeps your settings."
+          # Replace the APK in place when the release exists (deleting it can fail with HTTP 500).
+          if gh release view beta >/dev/null 2>&1; then
+            gh release upload beta AppPilot.apk --clobber
+            gh release edit beta --title "$TITLE" --notes "$NOTES"
+          else
+            gh release create beta AppPilot.apk --title "$TITLE" --notes "$NOTES" --prerelease --target "$GITHUB_SHA"
+          fi
 
   smoke-test:
     name: Emulator smoke test
