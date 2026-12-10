@@ -51,7 +51,7 @@ class NotificationFeedView(context: Context) : LinearLayout(context) {
         header.addView(clear)
     }
 
-    fun bind(entries: List<NotificationEntry>, maxItems: Int, textColor: Int, accent: Int) {
+    fun bind(entries: List<NotificationEntry>, maxItems: Int, textColor: Int, accent: Int, compact: Boolean = true) {
         removeAllViews()
         visibility = if (entries.isEmpty()) View.GONE else View.VISIBLE
         if (entries.isEmpty()) return
@@ -60,8 +60,10 @@ class NotificationFeedView(context: Context) : LinearLayout(context) {
         clear.visibility = if (entries.any { it.clearable }) View.VISIBLE else View.GONE
         addView(header)
         val now = System.currentTimeMillis()
-        for (e in entries.take(maxItems)) addView(card(e, now, textColor), LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dpi(6) })
+        for (e in entries.take(maxItems)) addView(
+            if (compact) compactCard(e, now, textColor) else card(e, now, textColor),
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dpi(if (compact) 4 else 6) })
         val extra = entries.size - maxItems
         if (extra > 0) {
             more.text = "+$extra more"
@@ -117,6 +119,51 @@ class NotificationFeedView(context: Context) : LinearLayout(context) {
             }
             addView(icon, LayoutParams(dpi(18), dpi(18)).apply { topMargin = dpi(2); marginEnd = dpi(10) })
             addView(texts, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            contentDescription = "${e.appLabel}: ${e.summary}"
+            setOnClickListener { listener?.onOpen(e) }
+            setOnLongClickListener { listener?.onMenu(e); true }
+        }
+    }
+
+    /** One slim line: icon, "App  title — text", and how long ago. */
+    private fun compactCard(e: NotificationEntry, now: Long, textColor: Int): View {
+        val icon = ImageView(context).apply {
+            e.smallIcon?.loadDrawable(context)?.let { d ->
+                d.mutate().setTint(textColor)
+                setImageDrawable(d)
+            }
+            alpha = 0.8f
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val line = TextView(context).apply {
+            val msg = listOf(e.title, e.text).filter { it.isNotBlank() }.joinToString(" — ")
+            val sb = android.text.SpannableStringBuilder()
+            sb.append(e.appLabel, android.text.style.StyleSpan(Typeface.BOLD), 0)
+            if (msg.isNotEmpty()) sb.append("  ").append(msg)
+            text = sb
+            textSize = 12.5f
+            setTextColor(textColor)
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val ago = TextView(context).apply {
+            text = DateUtils.getRelativeTimeSpanString(e.time, now, DateUtils.MINUTE_IN_MILLIS,
+                DateUtils.FORMAT_ABBREV_RELATIVE)
+            textSize = 11f
+            setTextColor(Colors.withAlpha(textColor, 0.6f))
+            isSingleLine = true
+        }
+        return LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpi(10), dpi(6), dpi(10), dpi(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10f)
+                setColor(Colors.withAlpha(textColor, 0.08f))
+            }
+            addView(icon, LayoutParams(dpi(14), dpi(14)).apply { marginEnd = dpi(8) })
+            addView(line, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            addView(ago, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = dpi(8) })
             contentDescription = "${e.appLabel}: ${e.summary}"
             setOnClickListener { listener?.onOpen(e) }
             setOnLongClickListener { listener?.onMenu(e); true }

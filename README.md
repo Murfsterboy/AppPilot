@@ -39,6 +39,8 @@ Each build is signed with the same key, so new versions install over old ones.
 - **App list**: live preview, number of apps, text size, magnification, magnify spread,
   list width, vertical position (top/centre/bottom so your thumb can reach it), icons
   on/off, highlight pill, haptics, left-handed mode.
+- **List order**: alphabetical (A–Z, the default) or most used first. Either way the list
+  shows your most-used apps; pinned apps stay at the top.
 - **Ranking**: by times opened or screen time, over the last 24 hours, 3, 7, 14 or 30
   days. Pinned apps always come first; hidden apps are left out of the list.
   "Keep order steady" re-ranks only while the screen is off, so apps never move as you reach for them.
@@ -49,7 +51,7 @@ Each build is signed with the same key, so new versions install over old ones.
 - **Notifications** (after you allow notification access):
   - a dot, or a count, next to apps in the list that have notifications, before or after the name;
   - while you drag, the magnified app shows a preview of its latest notification;
-  - a feed of recent notifications, under the clock or on the list side above the apps
+  - a feed of recent notifications (compact one-line cards by default), under the clock or on the list side above the apps
     (tap to open, long-press to dismiss/hide, "Clear all");
   - choose which apps' notifications AppPilot shows. This doesn't block them on the phone;
     each app's long-press menu links to its system notification settings for that.

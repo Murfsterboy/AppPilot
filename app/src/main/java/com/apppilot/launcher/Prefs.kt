@@ -49,6 +49,8 @@ class Prefs(context: Context) {
     var rankDays by IntPref("rank_days", 14)
     /** Only re-rank when the screen turns off, so the list doesn't shuffle while you use the phone. */
     var steadyOrder by BoolPref("steady_order", true)
+    /** 0 = most used first, 1 = alphabetical (the most-used apps are still the ones chosen). */
+    var listOrder by IntPref("list_order", 1)
 
     // ---- Home / drawer ----
     var showClock by BoolPref("show_clock", true)
@@ -69,6 +71,8 @@ class Prefs(context: Context) {
     /** 0 = clock side, 1 = list side */
     var feedSide by IntPref("feed_side", 0)
     var feedMax by IntPref("feed_max", 4)
+    /** One-line notification cards instead of the taller three-line ones. */
+    var feedCompact by BoolPref("feed_compact", true)
     var includeOngoing by BoolPref("include_ongoing", false)
     /** Packages whose notifications AppPilot doesn't show (the phone still receives them). */
     var notifHidden: Set<String>

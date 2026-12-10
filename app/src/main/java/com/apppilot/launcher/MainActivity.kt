@@ -514,7 +514,7 @@ class MainActivity : Activity() {
 
         if (feed.parent != null) {
             val color = if (feed.parent === rightPanel) prefs.listText else prefs.leftText
-            feed.bind(visible, prefs.feedMax, color, prefs.highlight)
+            feed.bind(visible, prefs.feedMax, color, prefs.highlight, prefs.feedCompact)
         }
 
         val byPkg = visible.groupBy { it.packageName }
