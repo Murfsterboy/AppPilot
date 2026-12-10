@@ -35,11 +35,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete latest --cleanup-tag --yes || true
-          gh release create latest AppPilot.apk \
-            --title "AppPilot – latest build" \
-            --notes "Built from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}. Download AppPilot.apk on your phone and open it to install." \
-            --prerelease --target "$GITHUB_SHA"
+          NOTES="Built from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}. Download AppPilot.apk on your phone and open it to install."
+          if gh release view latest >/dev/null 2>&1; then
+            # Replace the APK in place (deleting the release can fail with HTTP 500).
+            gh release upload latest AppPilot.apk --clobber
+            gh release edit latest --notes "$NOTES" || true
+          else
+            gh release create latest AppPilot.apk \
+              --title "AppPilot – latest build" \
+              --notes "$NOTES" \
+              --prerelease --target "$GITHUB_SHA"
+          fi
 
   smoke-test:
     name: Emulator smoke test
