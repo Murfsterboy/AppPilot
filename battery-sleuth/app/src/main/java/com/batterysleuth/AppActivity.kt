@@ -102,7 +102,15 @@ class AppActivity : Activity() {
 
     private fun reload() {
         val now = System.currentTimeMillis()
-        exec.execute {
+        exec.execute { try { load(now) } catch (e: Exception) {
+            android.util.Log.e("BatterySleuth", "Loading failed", e)
+            main.post { if (!isDestroyed) stats.text = "Something went wrong loading this app's data " +
+                "(${e.javaClass.simpleName}: ${e.message}). Please send a screenshot of this." }
+        } }
+    }
+
+    private fun load(now: Long) {
+        run {
             val db = Db.get(this)
 
             // Daily bars for the last 14 days.

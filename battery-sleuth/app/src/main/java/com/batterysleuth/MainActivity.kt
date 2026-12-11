@@ -231,7 +231,19 @@ class MainActivity : Activity() {
         val now = System.currentTimeMillis()
         val since = now - periodDays * DAY
         val days = periodDays
-        exec.execute {
+        exec.execute { try { load(since, now, days) } catch (e: Exception) { showError(e) } }
+    }
+
+    private fun showError(e: Exception) {
+        android.util.Log.e("BatterySleuth", "Loading failed", e)
+        main.post {
+            if (!isDestroyed) summary.text = "Something went wrong loading your data (${e.javaClass.simpleName}: " +
+                "${e.message}). Please send a screenshot of this."
+        }
+    }
+
+    private fun load(since: Long, now: Long, days: Int) {
+        run {
             val db = Db.get(this)
             val precise = db.precise(since)
             val rows = db.drain(since).map {
@@ -270,7 +282,10 @@ class MainActivity : Activity() {
             val mah = est[est.size / 2]
             sb.append("Estimated capacity: %,d mAh".format(mah))
             val design = designCapacityMah(this)
-            if (design != null) sb.append(" (${(mah * 100.0 / design).roundToInt()}% of the original %,d mAh)".format(design))
+            if (design != null) {
+                val pct = (mah * 100.0 / design).roundToInt()
+                sb.append(" ($pct% of the original " + "%,d mAh)".format(design))
+            }
             sb.append(", from ${db.health().size} charge${if (db.health().size == 1) "" else "s"}. ")
             sb.append("Estimates vary a little from charge to charge; watch the trend over months.")
         } else {
