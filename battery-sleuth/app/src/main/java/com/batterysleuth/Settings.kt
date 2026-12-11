@@ -34,6 +34,9 @@ class Settings(ctx: Context) {
     /** Switch the plug on whenever the battery is low and we're home, not only after we switched it off. */
     var resumeAtHome: Boolean get() = b("resumeAtHome", false); set(v) = put("resumeAtHome", v)
 
+    /** The battery's original capacity in mAh, if the user entered it (0 = detect automatically). */
+    var designMah: Int get() = i("designMah", 0); set(v) = put("designMah", v)
+
     val haConfigured: Boolean
         get() = haUrl.isNotBlank() && haToken.isNotBlank() && haEntity.isNotBlank()
 }

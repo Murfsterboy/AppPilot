@@ -53,7 +53,7 @@ class MainActivity : Activity() {
     private lateinit var bgTitle: TextView
     private lateinit var bgNote: TextView
     private lateinit var bgBox: LinearLayout
-    private lateinit var healthText: TextView
+    private lateinit var healthBox: LinearLayout
 
     private var timeline: Timeline? = null
 
@@ -162,8 +162,8 @@ class MainActivity : Activity() {
         col.addView(bgBox, lp(top = 8))
 
         col.addView(heading("Battery health"), lp(top = 28))
-        healthText = label("", 15f).apply { setLineSpacing(0f, 1.25f) }
-        col.addView(healthText, lp(top = 8))
+        healthBox = vbox()
+        col.addView(healthBox, lp(top = 8))
 
         col.addView(button("Open Android's own battery usage screen") {
             tryStart(Intent(Intent.ACTION_POWER_USAGE_SUMMARY))
@@ -224,7 +224,7 @@ class MainActivity : Activity() {
         val since: Long, val now: Long,
         val levels: List<LevelPoint>, val rows: List<Row>, val bg: List<Row>,
         val timeline: Timeline?, val colors: Map<String, Int>, val legend: List<Pair<String, Int>>,
-        val fixes: List<Pair<String, String>>, val health: String
+        val fixes: List<Pair<String, String>>, val health: HealthReport?
     )
 
     private fun reload() {
@@ -270,38 +270,10 @@ class MainActivity : Activity() {
             val fixes = db.fixes().entries.filter { now - it.value < 30 * DAY }.sortedByDescending { it.value }
                 .map { (pkg, t) -> pkg to Stats.describe(Stats.fixResult(db, pkg, t, now), Labels.name(this, pkg)) }
 
-            val data = Data(since, now, db.levels(since), rows, bg, tl, colors, legend, fixes, healthSummary(db, now))
+            val health = try { Health.report(this, now) } catch (e: Exception) { null }
+            val data = Data(since, now, db.levels(since), rows, bg, tl, colors, legend, fixes, health)
             main.post { if (!isDestroyed) render(data) }
         }
-    }
-
-    private fun healthSummary(db: Db, now: Long): String {
-        val sb = StringBuilder()
-        val est = db.health().takeLast(5).map { it.second }.sorted()
-        if (est.isNotEmpty()) {
-            val mah = est[est.size / 2]
-            sb.append("Estimated capacity: %,d mAh".format(mah))
-            val design = designCapacityMah(this)
-            if (design != null) {
-                val pct = (mah * 100.0 / design).roundToInt()
-                sb.append(" ($pct% of the original " + "%,d mAh)".format(design))
-            }
-            sb.append(", from ${db.health().size} charge${if (db.health().size == 1) "" else "s"}. ")
-            sb.append("Estimates vary a little from charge to charge; watch the trend over months.")
-        } else {
-            sb.append("Charge from below 50% to above 80% and Battery Sleuth will estimate your battery's capacity.")
-        }
-        val levels = db.levels(now - 7 * DAY)
-        var fullMs = 0L
-        for (i in levels.indices) {
-            val p = levels[i]
-            if (p.charging && p.level >= 100) fullMs += (if (i + 1 < levels.size) levels[i + 1].t else now) - p.t
-        }
-        if (fullMs >= HOUR) {
-            sb.append("\n\nIt sat at 100% on the charger for ${formatDuration(fullMs)} this week. ")
-            sb.append(if (Settings(this).limitOn) "" else "Batteries wear fastest when kept full; the charge limit in Settings can stop at 80%.")
-        }
-        return sb.toString().trim()
     }
 
     private fun render(d: Data) {
@@ -317,7 +289,7 @@ class MainActivity : Activity() {
                 append(name).append("    ")
             }
         }
-        healthText.text = d.health
+        renderHealth(d.health)
 
         fixBox.removeAllViews()
         for ((pkg, text) in d.fixes) {
@@ -390,6 +362,32 @@ class MainActivity : Activity() {
             bgBox.addView(usageRow(r.icon, r.name, "running ${formatDuration(r.usage.ms)} while the screen was off",
                 "", r.usage.ms.toFloat() / maxBg, false) { openApp(r.usage.key) })
         }
+    }
+
+    private fun renderHealth(h: HealthReport?) {
+        healthBox.removeAllViews()
+        if (h == null) return
+        val box = vbox().apply {
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = rounded(Palette.CARD, 14)
+            isClickable = true
+            setOnClickListener { startActivity(Intent(this@MainActivity, HealthActivity::class.java)) }
+        }
+        fun line(name: String, light: Light, text: String) = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(4))
+            addView(TrafficLight(this@MainActivity, 14).apply { this.light = light })
+            addView(label(name, 15f, Palette.MUTED), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(12) })
+            addView(label(text, 15f, TrafficLight.colorOf(light), bold = true),
+                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+        }
+        box.addView(line("Condition", h.condition, h.conditionTitle))
+        box.addView(line("Habits", h.habits, h.habitsTitle))
+        val firstTip = h.tips.firstOrNull { it.first != Light.GREEN }?.second
+        box.addView(label(if (firstTip != null) "See how to improve  ›" else "See details  ›", 14f, Palette.ACCENT, bold = true), lp(top = 8))
+        box.contentDescription = "Battery health. Condition: ${h.conditionTitle}. Habits: ${h.habitsTitle}. Opens details."
+        healthBox.addView(box)
     }
 
     private fun showMoment(t: Long) {

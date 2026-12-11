@@ -117,6 +117,14 @@ class MonitorService : Service() {
     private fun process(level: Int, plugged: Boolean, temp: Int, now: Long) {
         ChargeControl.onBattery(this, level, plugged, now)
         Alerts.checkHeat(this, temp, plugged, now, tracker)
+        if (temp != Int.MIN_VALUE) {
+            val lastTemp = prefs.getInt("tempRec", Int.MIN_VALUE)
+            val lastTempPlug = prefs.getBoolean("tempPlug", false)
+            if (lastTemp == Int.MIN_VALUE || temp / 10 != lastTemp / 10 || plugged != lastTempPlug) {
+                Db.get(this).addTemp(now, temp, plugged)
+                prefs.edit().putInt("tempRec", temp).putBoolean("tempPlug", plugged).apply()
+            }
+        }
 
         val lastLevel = prefs.getInt("level", -1)
         val lastT = prefs.getLong("t", 0L)

@@ -124,6 +124,18 @@ class SettingsActivity : Activity() {
             Alerts.scheduleMorningReport(this)
         }, lp(top = 4))
 
+        // ---- battery health ----
+        col.addView(heading("Battery health"), lp(top = 32))
+        val detected = designCapacityMah(this)
+        col.addView(note(if (detected != null)
+            "Your phone says its battery held %,d mAh when new. Only change this if you know it's wrong.".format(detected)
+        else "Your phone doesn't say what its battery held when new. Enter it to get a condition rating: " +
+            "it's on the phone's spec sheet (search for your model plus \"battery mAh\")."), lp(top = 4))
+        col.addView(label("Original capacity (mAh)", 14f, Palette.MUTED), lp(top = 12))
+        col.addView(field(detected?.toString() ?: "e.g. 4000", s.designMah.takeIf { it > 0 }?.toString() ?: "") {
+            s.designMah = it.filter { c -> c.isDigit() }.toIntOrNull()?.takeIf { v -> v in 1000..15000 } ?: 0
+        }.apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER }, lp(top = 4))
+
         // ---- measuring ----
         col.addView(heading("Measuring"), lp(top = 32))
         col.addView(switchRow("Precise mode",

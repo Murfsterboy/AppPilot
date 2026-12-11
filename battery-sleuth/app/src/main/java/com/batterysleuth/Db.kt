@@ -22,7 +22,7 @@ data class Precise(val ma: Double, val n: Int)
  *  - fixes:   when the user changed an app's settings (for before/after tracking),
  *  - health:  battery capacity estimates from charging sessions.
  */
-class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "sleuth.db", null, 2) {
+class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "sleuth.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE level(t INTEGER NOT NULL, level INTEGER NOT NULL, charging INTEGER NOT NULL)")
@@ -32,10 +32,17 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "sleuth.db", 
         db.execSQL("CREATE TABLE bg(t INTEGER NOT NULL, pkg TEXT NOT NULL, ms INTEGER NOT NULL)")
         db.execSQL("CREATE INDEX bg_t ON bg(t)")
         createV2(db)
+        createV3(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createV2(db)
+        if (oldVersion < 3) createV3(db)
+    }
+
+    private fun createV3(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE temp(t INTEGER NOT NULL, tenths INTEGER NOT NULL, charging INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX temp_t ON temp(t)")
     }
 
     private fun createV2(db: SQLiteDatabase) {
@@ -74,6 +81,27 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "sleuth.db", 
     fun addSample(t: Long, pkg: String, ma: Int) {
         writableDatabase.insert("samples", null, ContentValues().apply { put("t", t); put("pkg", pkg); put("ma", ma) })
     }
+
+    fun addTemp(t: Long, tenths: Int, charging: Boolean) {
+        writableDatabase.insert("temp", null, ContentValues().apply {
+            put("t", t); put("tenths", tenths); put("charging", if (charging) 1 else 0)
+        })
+    }
+
+    /** Battery temperature changes (tenths of a degree) since [since], as (time, tenths, charging). */
+    fun temps(since: Long): List<Triple<Long, Int, Boolean>> {
+        val out = ArrayList<Triple<Long, Int, Boolean>>()
+        readableDatabase.rawQuery("SELECT t, tenths, charging FROM temp WHERE t >= ? ORDER BY t",
+            arrayOf(since.toString())).use { c ->
+            while (c.moveToNext()) out += Triple(c.getLong(0), c.getInt(1), c.getInt(2) != 0)
+        }
+        return out
+    }
+
+    fun firstTempTime(): Long? =
+        readableDatabase.rawQuery("SELECT MIN(t) FROM temp", null).use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
+        }
 
     fun setFix(pkg: String, t: Long) {
         writableDatabase.insertWithOnConflict("fixes", null,
@@ -174,7 +202,7 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "sleuth.db", 
     fun deleteBefore(t: Long) {
         val args = arrayOf(t.toString())
         val db = writableDatabase
-        for (table in arrayOf("level", "drain", "bg", "samples")) db.delete(table, "t < ?", args)
+        for (table in arrayOf("level", "drain", "bg", "samples", "temp")) db.delete(table, "t < ?", args)
     }
 
     fun clear() {
