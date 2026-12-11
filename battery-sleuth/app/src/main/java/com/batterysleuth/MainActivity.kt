@@ -8,10 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -19,16 +16,19 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
-import android.provider.Settings
-import android.util.TypedValue
+import android.provider.Settings as AndroidSettings
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
@@ -40,24 +40,30 @@ class MainActivity : Activity() {
 
     private lateinit var levelText: TextView
     private lateinit var nowText: TextView
+    private lateinit var limitText: TextView
     private lateinit var setupBox: LinearLayout
-    private lateinit var periodRow: LinearLayout
+    private lateinit var fixBox: LinearLayout
     private lateinit var chart: ChartView
+    private lateinit var readout: TextView
+    private lateinit var legend: TextView
     private lateinit var summary: TextView
     private lateinit var appsTitle: TextView
+    private lateinit var appsNote: TextView
     private lateinit var appsBox: LinearLayout
     private lateinit var bgTitle: TextView
     private lateinit var bgNote: TextView
     private lateinit var bgBox: LinearLayout
+    private lateinit var healthText: TextView
+
+    private var timeline: Timeline? = null
 
     private val reload = Runnable { reload() }
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             showStatus(i)
-            // Let the monitor record the change first.
             main.removeCallbacks(reload)
-            main.postDelayed(reload, 1500)
+            main.postDelayed(reload, 1500)   // let the monitor record the change first
         }
     }
 
@@ -65,9 +71,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = BG
-        window.navigationBarColor = BG
-        setContentView(buildUi())
+        setContentView(page(buildUi()))
         MonitorService.start(this)
     }
 
@@ -97,46 +101,69 @@ class MainActivity : Activity() {
 
     // ---- building the screen ----
 
-    private fun buildUi(): View {
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(32))
+    private fun buildUi(): LinearLayout {
+        val col = vbox()
+
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
+        top.addView(label("Battery Sleuth", 15f, Palette.MUTED, bold = true),
+            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        top.addView(label("Settings", 14f, bold = true).apply {
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            background = rounded(Palette.CARD, 20)
+            isClickable = true
+            setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
+        })
+        col.addView(top)
 
-        col.addView(text("Battery Sleuth", 15f, MUTED, bold = true))
-        levelText = text("–", 48f, Color.WHITE, bold = true)
+        levelText = label("–", 48f, bold = true)
         col.addView(levelText)
-        nowText = text("", 15f, MUTED)
+        nowText = label("", 15f, Palette.MUTED)
         col.addView(nowText)
+        limitText = label("", 14f, Palette.GOOD)
+        col.addView(limitText, lp(top = 4))
 
-        setupBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        setupBox = vbox()
         col.addView(setupBox, lp(top = 16))
+        fixBox = vbox()
+        col.addView(fixBox, lp(top = 0))
 
-        periodRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        col.addView(periodRow, lp(top = 24))
-        buildPeriodRow()
+        col.addView(chips(listOf(1 to "24 hours", 7 to "7 days", 30 to "30 days"), periodDays) {
+            periodDays = it
+            reload()
+        }, lp(top = 16))
 
         chart = ChartView(this)
-        col.addView(chart, LinearLayout.LayoutParams(MATCH_PARENT, dp(150)).apply { topMargin = dp(16) })
+        chart.onSelect = { showMoment(it) }
+        col.addView(chart, LinearLayout.LayoutParams(MATCH_PARENT, dp(170)).apply { topMargin = dp(16) })
+        readout = note("Tap or drag across the chart to see what was happening.")
+        col.addView(readout, lp(top = 6))
+        legend = note("")
+        col.addView(legend, lp(top = 4))
 
-        summary = text("", 15f, Color.WHITE)
-        summary.setLineSpacing(0f, 1.25f)
+        summary = label("", 15f).apply { setLineSpacing(0f, 1.25f) }
         col.addView(summary, lp(top = 16))
 
         appsTitle = heading("What used your battery")
         col.addView(appsTitle, lp(top = 28))
-        col.addView(text("Tap an app to open its settings (where you can limit its background use).",
-            13f, MUTED), lp(top = 4))
-        appsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        appsNote = note("Tap an app for details and ways to cut its battery use.")
+        col.addView(appsNote, lp(top = 4))
+        appsBox = vbox()
         col.addView(appsBox, lp(top = 8))
 
         bgTitle = heading("Busy while the screen was off")
         col.addView(bgTitle, lp(top = 28))
-        bgNote = text("Apps running a background task while your phone was asleep. Music, navigation " +
-            "and fitness tracking are expected here; anything else is worth a look.", 13f, MUTED)
+        bgNote = note("Apps running a background task while your phone was asleep. Music, navigation " +
+            "and fitness tracking are expected here; anything else is worth a look.")
         col.addView(bgNote, lp(top = 4))
-        bgBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        bgBox = vbox()
         col.addView(bgBox, lp(top = 8))
+
+        col.addView(heading("Battery health"), lp(top = 28))
+        healthText = label("", 15f).apply { setLineSpacing(0f, 1.25f) }
+        col.addView(healthText, lp(top = 8))
 
         col.addView(button("Open Android's own battery usage screen") {
             tryStart(Intent(Intent.ACTION_POWER_USAGE_SUMMARY))
@@ -144,105 +171,162 @@ class MainActivity : Activity() {
         col.addView(button("Clear history") { confirmClear() }, lp(top = 12))
 
         col.addView(heading("How it works"), lp(top = 32))
-        col.addView(text(
+        col.addView(label(
             "Android doesn't let apps read its own per-app battery figures, so Battery Sleuth works " +
-                "them out. Every time your battery drops 1% while unplugged, it checks which app was on " +
+                "them out. Every time your battery drops 1% while unplugged, it checks what was on " +
                 "screen (or whether the screen was off) since the previous drop and shares that 1% out " +
-                "by time. Over a day these add up to a reliable picture of where your battery goes.\n\n" +
+                "by time. With precise mode on, it also reads the battery's current every 30 seconds " +
+                "while the screen is on, giving each app a power figure in mA.\n\n" +
                 "Screen off: a healthy phone loses roughly 1% an hour or less while asleep. Much more " +
-                "than that means something is keeping it awake; check the \"busy while the screen was " +
-                "off\" list.\n\n" +
-                "The monitor only wakes when Android reports a battery change, so it uses almost no " +
-                "battery itself.", 14f, MUTED).apply { setLineSpacing(0f, 1.2f) }, lp(top = 8))
-
-        return ScrollView(this).apply {
-            setBackgroundColor(BG)
-            isFillViewport = true
-            addView(col)
-        }
-    }
-
-    private fun buildPeriodRow() {
-        periodRow.removeAllViews()
-        for ((days, name) in listOf(1 to "24 hours", 7 to "7 days", 30 to "30 days")) {
-            val selected = days == periodDays
-            val chip = text(name, 14f, if (selected) Color.BLACK else Color.WHITE, bold = selected).apply {
-                setPadding(dp(16), dp(8), dp(16), dp(8))
-                background = rounded(if (selected) ACCENT else CARD, 20)
-                isClickable = true
-                contentDescription = "Show last $name" + if (selected) ", selected" else ""
-                setOnClickListener {
-                    periodDays = days
-                    buildPeriodRow()
-                    reload()
-                }
-            }
-            periodRow.addView(chip, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { rightMargin = dp(8) })
-        }
+                "than that means something is keeping it awake.\n\n" +
+                "The monitor only wakes when the battery level changes or the screen turns on or off, " +
+                "so it uses almost no battery itself. It never uses GPS, and it only goes online to reach " +
+                "Home Assistant if you set up the charge limit.", 14f, Palette.MUTED)
+            .apply { setLineSpacing(0f, 1.2f) }, lp(top = 8))
+        return col
     }
 
     private fun refreshSetup() {
         setupBox.removeAllViews()
         if (!hasUsageAccess(this)) {
-            setupBox.addView(setupCard("Allow usage access",
+            setupBox.addView(card("Allow usage access",
                 "Needed to see which app was on screen when your battery dropped. Find Battery Sleuth in the list and switch it on.") {
-                tryStart(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                tryStart(Intent(AndroidSettings.ACTION_USAGE_ACCESS_SETTINGS))
             })
         }
         val pm = getSystemService(PowerManager::class.java)
         if (pm != null && !pm.isIgnoringBatteryOptimizations(packageName)) {
-            setupCard("Let it keep watching",
+            setupBox.addView(card("Let it keep watching",
                 "Stops Android from closing the monitor in the background, which would leave gaps.") {
                 @Suppress("BatteryLife")
-                tryStart(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
-            }.also { setupBox.addView(it) }
+                tryStart(Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName")))
+            })
         }
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            setupBox.addView(setupCard("Show today's biggest drain",
-                "Optional: a quiet notification with your battery's top drain so far today.") {
+            setupBox.addView(card("Allow notifications",
+                "For the morning report, drain and heat alerts and the charge limit.") {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
             })
         }
+        val s = Settings(this)
+        limitText.visibility = if (s.limitOn) View.VISIBLE else View.GONE
+        limitText.text = "Charge limit ${s.limit}%" +
+            if (s.haConfigured) " · switches off your smart plug" else " · reminds you to unplug"
     }
 
     // ---- data ----
 
-    private class Row(val usage: Usage, val name: String, val icon: Drawable?)
+    private class Row(val usage: Usage, val name: String, val icon: Drawable?, val precise: Precise?)
+
+    private class Data(
+        val since: Long, val now: Long,
+        val levels: List<LevelPoint>, val rows: List<Row>, val bg: List<Row>,
+        val timeline: Timeline?, val colors: Map<String, Int>, val legend: List<Pair<String, Int>>,
+        val fixes: List<Pair<String, String>>, val health: String
+    )
 
     private fun reload() {
         val now = System.currentTimeMillis()
         val since = now - periodDays * DAY
+        val days = periodDays
         exec.execute {
             val db = Db.get(this)
-            val levels = db.levels(since)
-            val drain = db.drain(since).map { Row(it, Labels.name(this, it.key), Labels.icon(this, it.key)) }
+            val precise = db.precise(since)
+            val rows = db.drain(since).map {
+                Row(it, Labels.name(this, it.key), Labels.icon(this, it.key), precise[it.key])
+            }
             val bg = db.background(since).entries
                 .filter { it.value >= 5 * MINUTE }
                 .sortedByDescending { it.value }
-                .map { Row(Usage(it.key, it.value, 0.0), Labels.name(this, it.key), Labels.icon(this, it.key)) }
-            main.post { if (!isDestroyed) render(levels, drain, bg, since, now) }
+                .map { Row(Usage(it.key, it.value, 0.0), Labels.name(this, it.key), Labels.icon(this, it.key), null) }
+
+            val tl = if (days == 1) Attributor.timeline(this, since, now) else null
+            val colors = HashMap<String, Int>()
+            val legend = ArrayList<Pair<String, Int>>()
+            tl?.time?.entries?.filter { !it.key.startsWith("#") }?.sortedByDescending { it.value }
+                ?.take(Palette.APPS.size)?.forEachIndexed { i, e ->
+                    colors[e.key] = Palette.APPS[i]
+                    legend += Labels.name(this, e.key) to Palette.APPS[i]
+                }
+            if (tl != null) {
+                legend += "Other" to Palette.OTHER_APP
+                legend += "Screen off" to Palette.SCREEN_OFF
+            }
+
+            val fixes = db.fixes().entries.filter { now - it.value < 30 * DAY }.sortedByDescending { it.value }
+                .map { (pkg, t) -> pkg to Stats.describe(Stats.fixResult(db, pkg, t, now), Labels.name(this, pkg)) }
+
+            val data = Data(since, now, db.levels(since), rows, bg, tl, colors, legend, fixes, healthSummary(db, now))
+            main.post { if (!isDestroyed) render(data) }
         }
     }
 
-    private fun render(levels: List<LevelPoint>, drain: List<Row>, bg: List<Row>, since: Long, now: Long) {
-        chart.set(levels, since, now)
+    private fun healthSummary(db: Db, now: Long): String {
+        val sb = StringBuilder()
+        val est = db.health().takeLast(5).map { it.second }.sorted()
+        if (est.isNotEmpty()) {
+            val mah = est[est.size / 2]
+            sb.append("Estimated capacity: %,d mAh".format(mah))
+            val design = designCapacityMah(this)
+            if (design != null) sb.append(" (${(mah * 100.0 / design).roundToInt()}% of the original %,d mAh)".format(design))
+            sb.append(", from ${db.health().size} charge${if (db.health().size == 1) "" else "s"}. ")
+            sb.append("Estimates vary a little from charge to charge; watch the trend over months.")
+        } else {
+            sb.append("Charge from below 50% to above 80% and Battery Sleuth will estimate your battery's capacity.")
+        }
+        val levels = db.levels(now - 7 * DAY)
+        var fullMs = 0L
+        for (i in levels.indices) {
+            val p = levels[i]
+            if (p.charging && p.level >= 100) fullMs += (if (i + 1 < levels.size) levels[i + 1].t else now) - p.t
+        }
+        if (fullMs >= HOUR) {
+            sb.append("\n\nIt sat at 100% on the charger for ${formatDuration(fullMs)} this week. ")
+            sb.append(if (Settings(this).limitOn) "" else "Batteries wear fastest when kept full; the charge limit in Settings can stop at 80%.")
+        }
+        return sb.toString().trim()
+    }
+
+    private fun render(d: Data) {
+        timeline = d.timeline
+        chart.set(d.levels, d.since, d.now, d.timeline?.segments ?: emptyList(), d.colors)
+        readout.text = "Tap or drag across the chart to see what was happening."
+        legend.visibility = if (d.legend.isEmpty()) View.GONE else View.VISIBLE
+        legend.text = SpannableStringBuilder().apply {
+            for ((name, color) in d.legend) {
+                val start = length
+                append("■ ")
+                setSpan(ForegroundColorSpan(color), start, start + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                append(name).append("    ")
+            }
+        }
+        healthText.text = d.health
+
+        fixBox.removeAllViews()
+        for ((pkg, text) in d.fixes) {
+            fixBox.addView(card("Before and after", text, Palette.GOOD_BG, Palette.GOOD) { openApp(pkg) })
+        }
+
         appsBox.removeAllViews()
         bgBox.removeAllViews()
 
-        val totalPct = drain.sumOf { it.usage.pct }
+        val totalPct = d.rows.sumOf { it.usage.pct }
         if (totalPct < 1.0) {
             summary.text = "Collecting data. Results appear once your battery has dropped a few percent " +
                 "while unplugged. You can close the app: it keeps watching in the background."
             appsTitle.visibility = View.GONE
+            appsNote.visibility = View.GONE
             setBgVisible(false)
             return
         }
         appsTitle.visibility = View.VISIBLE
+        appsNote.visibility = View.VISIBLE
 
-        val totalMs = drain.sumOf { it.usage.ms }
-        val off = drain.firstOrNull { it.usage.key == Keys.SCREEN_OFF }?.usage
-        val onRows = drain.filter { it.usage.key != Keys.SCREEN_OFF && it.usage.key != Keys.UNKNOWN }
+        val totalMs = d.rows.sumOf { it.usage.ms }
+        val off = d.rows.firstOrNull { it.usage.key == Keys.SCREEN_OFF }?.usage
+        val onRows = d.rows.filter { it.usage.key != Keys.SCREEN_OFF && it.usage.key != Keys.UNKNOWN }
         val onMs = onRows.sumOf { it.usage.ms }
         val onPct = onRows.sumOf { it.usage.pct }
         val onRate = rate(onPct, onMs)
@@ -266,30 +350,47 @@ class MainActivity : Activity() {
         }
         summary.text = sb.toString().trim()
 
-        val maxPct = drain.maxOf { it.usage.pct }
-        for (r in drain.sortedByDescending { it.usage.pct }.take(40)) {
+        val maxPct = d.rows.maxOf { it.usage.pct }
+        for (r in d.rows.sortedByDescending { it.usage.pct }.take(40)) {
             val u = r.usage
             if (u.pct < 0.05) continue
             val appRate = rate(u.pct, u.ms)
             val heavy = !u.key.startsWith("#") && u.ms >= 10 * MINUTE &&
                 appRate != null && onRate != null && appRate >= onRate * 1.5
+            val ma = r.precise?.takeIf { it.n >= 10 }?.let { " · ~${it.ma.roundToInt()} mA" } ?: ""
             val sub = when (u.key) {
                 Keys.SCREEN_OFF -> "${formatDuration(u.ms)} asleep" + (appRate?.let { " · ${fmtRate(it)}" } ?: "")
                 Keys.UNKNOWN -> "${formatDuration(u.ms)} before usage access was allowed"
                 else -> "${formatDuration(u.ms)} on screen" +
-                    (if (u.ms >= 5 * MINUTE && appRate != null) " · ${fmtRate(appRate)}" else "") +
-                    (if (heavy) " · heavy while open" else "")
+                    (if (u.ms >= 5 * MINUTE && appRate != null) " · ${fmtRate(appRate)}" else "") + ma +
+                    (if (heavy) " · heavy" else "")
             }
-            val click: (() -> Unit)? = if (u.key.startsWith("#")) null else { { openAppSettings(u.key) } }
-            appsBox.addView(row(r.icon, r.name, sub, formatPct(u.pct), (u.pct / maxPct).toFloat(), heavy, click))
+            val click: (() -> Unit)? = if (u.key.startsWith("#")) null else { { openApp(u.key) } }
+            appsBox.addView(usageRow(r.icon, r.name, sub, formatPct(u.pct), (u.pct / maxPct).toFloat(), heavy, click))
         }
 
-        setBgVisible(bg.isNotEmpty())
-        val maxBg = bg.maxOfOrNull { it.usage.ms } ?: 1L
-        for (r in bg.take(20)) {
-            bgBox.addView(row(r.icon, r.name, "running ${formatDuration(r.usage.ms)} while the screen was off",
-                "", r.usage.ms.toFloat() / maxBg, false) { openAppSettings(r.usage.key) })
+        setBgVisible(d.bg.isNotEmpty())
+        val maxBg = d.bg.maxOfOrNull { it.usage.ms } ?: 1L
+        for (r in d.bg.take(20)) {
+            bgBox.addView(usageRow(r.icon, r.name, "running ${formatDuration(r.usage.ms)} while the screen was off",
+                "", r.usage.ms.toFloat() / maxBg, false) { openApp(r.usage.key) })
         }
+    }
+
+    private fun showMoment(t: Long) {
+        val fmt = SimpleDateFormat(if (periodDays == 1) "HH:mm" else "EEE d MMM, HH:mm", Locale.getDefault())
+        val parts = ArrayList<String>()
+        parts += fmt.format(Date(t))
+        val lp = chart.levelAt(t)
+        if (lp != null) parts += "${lp.level}%" + if (lp.charging) " · charging" else ""
+        timeline?.at(t)?.let { seg ->
+            parts += when (seg.key) {
+                Keys.SCREEN_OFF -> "screen off"
+                Keys.SCREEN_ON_OTHER -> "screen on (lock screen or other)"
+                else -> "${Labels.name(this, seg.key)} on screen"
+            }
+        }
+        readout.text = parts.joinToString(" · ")
     }
 
     private fun setBgVisible(v: Boolean) {
@@ -301,8 +402,6 @@ class MainActivity : Activity() {
 
     /** Percent per hour, or null if the time is too short to say. */
     private fun rate(pct: Double, ms: Long): Double? = if (ms < 2 * MINUTE) null else pct / (ms.toDouble() / HOUR)
-
-    private fun fmtRate(r: Double) = if (r >= 10) "${r.roundToInt()}% an hour" else "%.1f%% an hour".format(r)
 
     private fun showStatus(i: Intent) {
         val level = levelOf(i)
@@ -329,21 +428,13 @@ class MainActivity : Activity() {
 
     // ---- actions ----
 
-    private fun openAppSettings(pkg: String) {
-        tryStart(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
-    }
-
-    private fun tryStart(i: Intent) {
-        try {
-            startActivity(i)
-        } catch (_: Exception) {
-            try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
-        }
+    private fun openApp(pkg: String) {
+        startActivity(Intent(this, AppActivity::class.java).putExtra(AppActivity.EXTRA_PKG, pkg))
     }
 
     private fun confirmClear() {
         AlertDialog.Builder(this)
-            .setMessage("Delete all recorded battery history?")
+            .setMessage("Delete all recorded battery history, before-and-after tracking and health estimates?")
             .setPositiveButton("Delete") { _, _ ->
                 exec.execute {
                     Db.get(this).clear()
@@ -352,105 +443,5 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Cancel", null)
             .show()
-    }
-
-    // ---- small view helpers ----
-
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
-
-    private fun lp(top: Int = 0) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(top) }
-
-    private fun text(s: String, sp: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
-        text = s
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
-        setTextColor(color)
-        if (bold) typeface = Typeface.DEFAULT_BOLD
-    }
-
-    private fun heading(s: String) = text(s, 20f, Color.WHITE, bold = true).apply {
-        if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
-    }
-
-    private fun rounded(color: Int, radiusDp: Int) = GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = dp(radiusDp).toFloat()
-    }
-
-    private fun button(label: String, onClick: () -> Unit) = text(label, 15f, Color.WHITE, bold = true).apply {
-        gravity = Gravity.CENTER
-        setPadding(dp(16), dp(14), dp(16), dp(14))
-        background = rounded(CARD, 12)
-        isClickable = true
-        setOnClickListener { onClick() }
-    }
-
-    private fun setupCard(title: String, body: String, onClick: () -> Unit): View {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = rounded(0xFF3A2A00.toInt(), 12)
-            isClickable = true
-            setOnClickListener { onClick() }
-        }
-        card.addView(text("$title  ›", 16f, ACCENT, bold = true))
-        card.addView(text(body, 14f, Color.WHITE), lp(top = 4))
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, 0, 0, dp(10))
-            addView(card)
-        }
-    }
-
-    private fun row(
-        icon: Drawable?, title: String, sub: String, right: String,
-        fraction: Float, warn: Boolean, onClick: (() -> Unit)?
-    ): View {
-        val v = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(10), 0, dp(10))
-            if (onClick != null) {
-                isClickable = true
-                setOnClickListener { onClick() }
-                val tv = TypedValue()
-                theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
-                foreground = getDrawable(tv.resourceId)
-            }
-        }
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val iv = ImageView(this).apply {
-            if (icon != null) setImageDrawable(icon) else background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0xFF424242.toInt())
-            }
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        top.addView(iv, LinearLayout.LayoutParams(dp(36), dp(36)))
-        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        texts.addView(text(title, 16f, Color.WHITE).apply { maxLines = 1 })
-        texts.addView(text(sub, 13f, if (warn) ACCENT else MUTED))
-        top.addView(texts, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dp(12); rightMargin = dp(8) })
-        if (right.isNotEmpty()) top.addView(text(right, 18f, Color.WHITE, bold = true))
-        v.addView(top)
-
-        val f = fraction.coerceIn(0.02f, 1f)
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        bar.addView(View(this).apply { background = rounded(if (warn) ACCENT else BAR, 2) },
-            LinearLayout.LayoutParams(0, dp(4), f))
-        bar.addView(View(this), LinearLayout.LayoutParams(0, dp(4), 1f - f))
-        v.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, dp(4)).apply { topMargin = dp(8); leftMargin = dp(48) })
-
-        v.contentDescription = listOf(title, right, sub).filter { it.isNotEmpty() }.joinToString(", ")
-        return v
-    }
-
-    companion object {
-        private const val BG = 0xFF121212.toInt()
-        private const val CARD = 0xFF262626.toInt()
-        private const val MUTED = 0xFFAAAAAA.toInt()
-        private const val ACCENT = 0xFFFFB300.toInt()
-        private const val BAR = 0xFF8D6E00.toInt()
     }
 }

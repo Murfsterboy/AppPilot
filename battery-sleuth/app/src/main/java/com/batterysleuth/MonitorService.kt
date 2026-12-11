@@ -1,7 +1,6 @@
 package com.batterysleuth
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -13,27 +12,57 @@ import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
 import java.util.concurrent.Executors
 
 /**
- * Runs quietly in the background. Each time the battery level drops by 1% (while unplugged)
- * it asks [Attributor] who was on screen since the previous drop and records the split.
- * It wakes only when Android announces a battery change, so its own cost is negligible.
+ * Runs quietly in the background. It wakes only when Android announces a battery change or
+ * the screen turns on/off, so its own cost is negligible:
+ *  - each 1% drop while unplugged is split between what was on screen since the last drop,
+ *  - while the screen is on (and precise mode is on) it reads the battery current every 30 s,
+ *  - it runs the charge limit, the heat and drain alerts and schedules the morning report.
  */
 class MonitorService : Service() {
 
     private val exec = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
     private lateinit var prefs: SharedPreferences
+    private lateinit var tracker: ForegroundTracker   // used on the exec thread only
+
+    @Volatile private var screenOn = true
+    @Volatile private var plugged = false
+
+    private val sampler = object : Runnable {
+        override fun run() {
+            if (screenOn && !plugged && Settings(this@MonitorService).precise) exec.execute { sample() }
+            main.postDelayed(this, SAMPLE_MS)
+        }
+    }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
-            if (i.action != Intent.ACTION_BATTERY_CHANGED) return
-            val level = levelOf(i)
-            if (level < 0) return
-            val plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
-            val now = System.currentTimeMillis()
-            exec.execute { process(level, plugged, now) }
+            when (i.action) {
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    val level = levelOf(i)
+                    if (level < 0) return
+                    val plug = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+                    val temp = i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+                    plugged = plug
+                    val now = System.currentTimeMillis()
+                    exec.execute { process(level, plug, temp, now) }
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    screenOn = true
+                    startSampling()
+                }
+                Intent.ACTION_SCREEN_OFF -> {
+                    screenOn = false
+                    main.removeCallbacks(sampler)
+                }
+            }
         }
     }
 
@@ -42,27 +71,53 @@ class MonitorService : Service() {
     override fun onCreate() {
         super.onCreate()
         prefs = getSharedPreferences("monitor", MODE_PRIVATE)
-        createChannel(this)
+        tracker = ForegroundTracker(this)
+        Alerts.createChannels(this)
         val n = notification("Watching your battery")
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
             startForeground(NOTIFICATION_ID, n)
         }
+        screenOn = getSystemService(PowerManager::class.java)?.isInteractive ?: true
         // The current (sticky) battery state is delivered to the receiver straight away.
-        registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        registerReceiver(receiver, IntentFilter().apply {
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        })
+        if (screenOn) startSampling()
         exec.execute { Db.get(this).deleteBefore(System.currentTimeMillis() - KEEP_DAYS * DAY) }
+        Alerts.scheduleMorningReport(this)
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_CHARGE_FULL) exec.execute { ChargeControl.chargeToFull(this) }
+        return START_STICKY
+    }
 
     override fun onDestroy() {
+        main.removeCallbacks(sampler)
         try { unregisterReceiver(receiver) } catch (_: Exception) {}
         exec.shutdown()
         super.onDestroy()
     }
 
-    private fun process(level: Int, plugged: Boolean, now: Long) {
+    private fun startSampling() {
+        main.removeCallbacks(sampler)
+        main.postDelayed(sampler, 5000)
+    }
+
+    private fun sample() {
+        val ma = currentDrawMa(this) ?: return
+        val pkg = tracker.current() ?: return
+        Db.get(this).addSample(System.currentTimeMillis(), pkg, ma)
+    }
+
+    private fun process(level: Int, plugged: Boolean, temp: Int, now: Long) {
+        ChargeControl.onBattery(this, level, plugged, now)
+        Alerts.checkHeat(this, temp, plugged, now, tracker)
+
         val lastLevel = prefs.getInt("level", -1)
         val lastT = prefs.getLong("t", 0L)
         val lastPlugged = prefs.getBoolean("plugged", false)
@@ -75,10 +130,11 @@ class MonitorService : Service() {
         val dropped = lastLevel > level && !plugged && !lastPlugged && lastT > 0 && now - lastT < MAX_GAP
         if (dropped) {
             val drop = lastLevel - level
-            val result = Attributor.analyse(this, lastT, now)
-            db.addDrain(now, Attributor.split(result, lastT, now, drop.toDouble()),
-                result?.backgroundWhileOff ?: emptyMap())
+            val timeline = Attributor.timeline(this, lastT, now)
+            db.addDrain(now, Attributor.split(timeline, lastT, now, drop.toDouble()),
+                timeline?.backgroundWhileOff ?: emptyMap())
             perPercentMs = (now - lastT) / drop
+            Alerts.checkDrain(this, now)
         }
         prefs.edit()
             .putInt("level", level)
@@ -87,14 +143,14 @@ class MonitorService : Service() {
             .putLong("perPercentMs", perPercentMs)
             .apply()
 
+        val s = Settings(this)
         val text = StringBuilder("$level%")
         if (plugged) {
             text.append(" · charging")
+            if (s.limitOn && level < s.limit) text.append(" · stops at ${s.limit}%")
         } else {
             if (perPercentMs > 0) text.append(" · last 1% took ").append(formatDuration(perPercentMs))
-            val top = db.drain(now - DAY)
-                .filter { !it.key.startsWith("#") }
-                .maxByOrNull { it.pct }
+            val top = db.drain(now - DAY).filter { !it.key.startsWith("#") }.maxByOrNull { it.pct }
             if (top != null && top.pct >= 0.5) {
                 text.append(" · top today: ").append(Labels.name(this, top.key))
                     .append(" ").append(formatPct(top.pct))
@@ -109,7 +165,7 @@ class MonitorService : Service() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        return Notification.Builder(this, CHANNEL)
+        return Notification.Builder(this, Alerts.CH_MONITOR)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("Battery Sleuth")
             .setContentText(text)
@@ -121,9 +177,10 @@ class MonitorService : Service() {
     }
 
     companion object {
-        private const val CHANNEL = "monitor"
+        const val ACTION_CHARGE_FULL = "com.batterysleuth.CHARGE_FULL"
         private const val NOTIFICATION_ID = 1
         private const val KEEP_DAYS = 31
+        private const val SAMPLE_MS = 30_000L
         /** Longer than this between level changes and we assume we weren't watching. */
         private const val MAX_GAP = 12 * HOUR
 
@@ -133,13 +190,6 @@ class MonitorService : Service() {
             } catch (_: Exception) {
                 // Android can refuse a start from the background; the app or the next boot retries.
             }
-        }
-
-        private fun createChannel(ctx: Context) {
-            val ch = NotificationChannel(CHANNEL, "Battery monitor", NotificationManager.IMPORTANCE_MIN)
-            ch.description = "Shows that Battery Sleuth is watching, and today's biggest drain"
-            ch.setShowBadge(false)
-            ctx.getSystemService(NotificationManager::class.java)?.createNotificationChannel(ch)
         }
     }
 }

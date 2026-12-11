@@ -96,3 +96,20 @@ object Labels {
         if (key.startsWith("#")) null
         else try { ctx.packageManager.getApplicationIcon(key) } catch (_: Exception) { null }
 }
+
+/** Battery charge counter in µAh, or 0 if the phone doesn't report it. */
+fun chargeCounter(ctx: Context): Long {
+    val v = ctx.getSystemService(BatteryManager::class.java)
+        ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) ?: return 0L
+    return if (v <= 0 || v == Int.MAX_VALUE) 0L else v.toLong()
+}
+
+/** The battery's original (design) capacity in mAh, if the phone will say. */
+fun designCapacityMah(ctx: Context): Int? = try {
+    val cls = Class.forName("com.android.internal.os.PowerProfile")
+    val profile = cls.getConstructor(Context::class.java).newInstance(ctx)
+    val v = cls.getMethod("getBatteryCapacity").invoke(profile) as Double
+    if (v in 1000.0..15000.0) v.roundToInt() else null
+} catch (_: Throwable) {
+    null
+}

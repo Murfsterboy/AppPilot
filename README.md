@@ -89,6 +89,16 @@ Download `BatterySleuth.apk` from the **battery-sleuth** release (built by its o
 Android doesn't let ordinary apps read its per-app battery figures, so Battery Sleuth works
 them out: each time the battery drops 1% while unplugged, it checks (through usage access)
 which app was on screen since the previous drop, or whether the screen was off, and shares
-that 1% out by time. It shows a battery chart, the apps ranked by battery used and drain per
-hour, how fast the battery drains with the screen off, and which apps ran in the background
-while the phone was asleep.
+that 1% out by time.
+
+- **Main screen**: battery chart with a timeline of which app was on screen (tap or drag to
+  inspect a moment), apps ranked by battery used with drain per hour and measured mA, how fast
+  the battery drains with the screen off, apps busy in the background while asleep, and
+  battery health (capacity estimate, time spent at 100%).
+- **App pages**: battery used per day for 14 days, how heavy the app is compared with your
+  average, buttons to restrict it, and before/after tracking once you change a setting.
+- **Precise mode**: reads the battery current every 30 s while the screen is on.
+- **Alerts**: unusually fast drain (with the likely cause), hot battery, and a morning report.
+- **Charge limit**: at 70–90% it switches off the charger's smart plug through Home Assistant
+  (REST API, `homeassistant.turn_off` on any switch/light/input_boolean entity), or reminds you
+  to unplug. Optionally switches it back on at a low level; "Charge to 100% this time" skips it once.
