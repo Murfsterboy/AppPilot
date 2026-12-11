@@ -1,0 +1,53 @@
+name: Build Battery Sleuth
+
+on:
+  push:
+    paths:
+      - 'battery-sleuth/**'
+      - '.github/workflows/battery-sleuth.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: battery-sleuth
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build release APK
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk BatterySleuth.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BatterySleuth-apk
+          path: battery-sleuth/BatterySleuth.apk
+
+      - name: Publish "battery-sleuth" release (easy phone download)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="Built from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}. Download BatterySleuth.apk on your phone and open it to install."
+          if gh release view battery-sleuth >/dev/null 2>&1; then
+            gh release upload battery-sleuth BatterySleuth.apk --clobber
+            gh release edit battery-sleuth --notes "$NOTES" || true
+          else
+            gh release create battery-sleuth BatterySleuth.apk \
+              --title "Battery Sleuth – latest build" \
+              --notes "$NOTES" \
+              --prerelease --target "$GITHUB_SHA"
+          fi

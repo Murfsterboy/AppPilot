@@ -2,6 +2,10 @@ name: Build APK
 
 on:
   push:
+    # Battery Sleuth has its own workflow; changes to it alone don't rebuild AppPilot.
+    paths-ignore:
+      - 'battery-sleuth/**'
+      - '.github/workflows/battery-sleuth.yml'
   workflow_dispatch:
 
 permissions:

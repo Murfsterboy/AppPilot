@@ -80,3 +80,15 @@ Needs Android Studio, or a JDK 17 and the Android SDK:
 ```
 ./gradlew assembleRelease   # app/build/outputs/apk/release/app-release.apk
 ```
+
+## Battery Sleuth (separate app)
+
+`battery-sleuth/` is a second, standalone app that shows what's draining your battery.
+Download `BatterySleuth.apk` from the **battery-sleuth** release (built by its own workflow).
+
+Android doesn't let ordinary apps read its per-app battery figures, so Battery Sleuth works
+them out: each time the battery drops 1% while unplugged, it checks (through usage access)
+which app was on screen since the previous drop, or whether the screen was off, and shares
+that 1% out by time. It shows a battery chart, the apps ranked by battery used and drain per
+hour, how fast the battery drains with the screen off, and which apps ran in the background
+while the phone was asleep.
