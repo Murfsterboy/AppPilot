@@ -44,9 +44,15 @@ class AppRepository(private val context: Context, private val prefs: Prefs) {
     }
 
     fun loadRanked(limit: Int, callback: (List<AppEntry>) -> Unit) = executor.execute {
-        val top = rank(queryApps()).take(limit)
-        // Alphabetical order: the same apps (pins plus most used), with the whole list sorted A–Z.
-        val result = if (prefs.listOrder == 1) top.sortedBy { it.label.lowercase() } else top
+        val ranked = rank(queryApps())
+        val pinned = prefs.pinned
+        val result = when (prefs.listOrder) {
+            // Pinned apps only, all of them, A–Z. With nothing pinned yet, fall back to the most-used A–Z.
+            2 -> ranked.filter { it.key in pinned }.ifEmpty { ranked.take(limit) }.sortedBy { it.label.lowercase() }
+            // The same apps as "most used" (pins plus most used), sorted A–Z.
+            1 -> ranked.take(limit).sortedBy { it.label.lowercase() }
+            else -> ranked.take(limit)
+        }
         main.post { callback(result) }
     }
 

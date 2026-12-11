@@ -51,8 +51,8 @@ class Prefs(context: Context) {
     var rankDays by IntPref("rank_days", 14)
     /** Only re-rank when the screen turns off, so the list doesn't shuffle while you use the phone. */
     var steadyOrder by BoolPref("steady_order", true)
-    /** 0 = most used first, 1 = alphabetical (the most-used apps are still the ones chosen). */
-    var listOrder by IntPref("list_order", 1)
+    /** 0 = most used first, 1 = most used sorted A–Z, 2 = pinned apps only, A–Z. */
+    var listOrder by IntPref("list_order", 2)
 
     // ---- Home / drawer ----
     var showClock by BoolPref("show_clock", true)
