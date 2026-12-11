@@ -31,6 +31,8 @@ class Settings(ctx: Context) {
     var haEntity: String get() = s("haEntity"); set(v) = put("haEntity", v)
     var resumeOn: Boolean get() = b("resumeOn", false); set(v) = put("resumeOn", v)
     var resumeLevel: Int get() = i("resumeLevel", 30); set(v) = put("resumeLevel", v)
+    /** Switch the plug on whenever the battery is low and we're home, not only after we switched it off. */
+    var resumeAtHome: Boolean get() = b("resumeAtHome", false); set(v) = put("resumeAtHome", v)
 
     val haConfigured: Boolean
         get() = haUrl.isNotBlank() && haToken.isNotBlank() && haEntity.isNotBlank()

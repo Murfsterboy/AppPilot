@@ -49,6 +49,19 @@ object HomeAssistant {
         failure(e)
     }
 
+    /** The entity's state ("on", "off", ...), or null if Home Assistant can't be reached. */
+    fun state(s: Settings): String? = try {
+        val c = open(s, "/api/states/${s.haEntity.trim()}", "GET")
+        val code = c.responseCode
+        val st = if (code in 200..299) {
+            JSONObject(c.inputStream.bufferedReader().use { it.readText() }).optString("state", "")
+        } else null
+        c.disconnect()
+        st
+    } catch (e: Exception) {
+        null
+    }
+
     /** Checks the connection and entity. Returns (ok, message for the user). */
     fun check(s: Settings): Pair<Boolean, String> = try {
         val entity = s.haEntity.trim()

@@ -87,7 +87,7 @@ class SettingsActivity : Activity() {
         limitBox.addView(haResult, lp(top = 8))
 
         limitBox.addView(switchRow("Switch the plug back on when the battery runs low",
-            "Only if Battery Sleuth switched it off in the last 24 hours. Handy if your phone stays on the charger at your bedside.",
+            "When the battery falls to the level below, if Battery Sleuth switched the plug off in the last 24 hours. Handy if your phone stays on the charger at your bedside.",
             s.resumeOn) {
             s.resumeOn = it
             resumeBox.visibility = if (it) View.VISIBLE else View.GONE
@@ -96,6 +96,12 @@ class SettingsActivity : Activity() {
         limitBox.addView(resumeBox)
         resumeBox.addView(label("Switch back on at", 15f), lp(top = 4))
         resumeBox.addView(chips(listOf(20, 30, 40, 50, 60).map { it to "$it%" }, s.resumeLevel) { s.resumeLevel = it }, lp(top = 8))
+        resumeBox.addView(switchRow("Switch it on whenever I'm home",
+            "Also when Battery Sleuth didn't switch it off: if the battery is at or below this level, your " +
+                "phone is on Wi-Fi and Home Assistant answers, it switches the plug on so the charger is " +
+                "ready. Use your home address (like http://192.168.1.105:8123) so this only happens at home. " +
+                "Only use this with the phone charger's own plug.",
+            s.resumeAtHome) { s.resumeAtHome = it }, lp(top = 12))
 
         limitBox.addView(note("Tip: many Samsung phones can also stop at 80% by themselves: Settings › " +
             "Battery › Battery protection. If yours has it, you may not need the smart plug at all."), lp(top = 16))

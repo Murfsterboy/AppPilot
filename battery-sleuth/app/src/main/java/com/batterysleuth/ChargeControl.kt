@@ -2,6 +2,8 @@ package com.batterysleuth
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 
 /**
  * Charge limit: when the phone reaches the limit while charging, asks Home Assistant to
@@ -34,18 +36,46 @@ object ChargeControl {
             }
         } else {
             if (active) endSession(ctx, p, now)
-            if (s.limitOn && s.resumeOn && s.haConfigured && p.getBoolean("weTurnedOff", false) &&
-                level <= s.resumeLevel && now - p.getLong("offAt", 0L) < DAY &&
-                now - p.getLong("lastResumeTry", 0L) > 5 * MINUTE) {
-                p.edit().putLong("lastResumeTry", now).apply()
-                if (HomeAssistant.turn(s, true) == null) {
-                    p.edit().putBoolean("weTurnedOff", false).apply()
-                    Alerts.charge(ctx, "Charger switched back on at $level%",
-                        "Home Assistant switched the charger on. It'll switch off again at ${s.limit}%.",
-                        loud = false, offerFull = false)
-                }
+            if (s.limitOn && s.resumeOn && s.haConfigured && level <= s.resumeLevel) resume(ctx, s, p, level, now)
+        }
+    }
+
+    /**
+     * Battery is low and the phone isn't charging: switch the plug on if we switched it off in
+     * the last 24 hours, or (with "whenever I'm home") if we're on Wi-Fi and Home Assistant
+     * answers, so the charger is ready when the phone goes on it.
+     */
+    private fun resume(ctx: Context, s: Settings, p: SharedPreferences, level: Int, now: Long) {
+        val ourOff = p.getBoolean("weTurnedOff", false) && now - p.getLong("offAt", 0L) < DAY
+        val gap = if (ourOff) 5 * MINUTE else 10 * MINUTE
+        if (now - p.getLong("lastResumeTry", 0L) < gap) return
+        if (!ourOff && !(s.resumeAtHome && onWifi(ctx))) return
+        p.edit().putLong("lastResumeTry", now).apply()
+
+        val state = HomeAssistant.state(s) ?: return   // not reachable: not home, or HA is down
+        if (state == "on") {
+            p.edit().putBoolean("weTurnedOff", false).apply()
+            return
+        }
+        if (HomeAssistant.turn(s, true) == null) {
+            p.edit().putBoolean("weTurnedOff", false).apply()
+            if (ourOff) {
+                Alerts.charge(ctx, "Charger switched back on at $level%",
+                    "Home Assistant switched the charger on. It'll switch off again at ${s.limit}%.",
+                    loud = false, offerFull = false)
+            } else {
+                Alerts.charge(ctx, "Battery at $level%: charger switched on",
+                    "Put your phone on the charger. It'll switch off again at ${s.limit}%.",
+                    loud = false, offerFull = false)
             }
         }
+    }
+
+    private fun onWifi(ctx: Context): Boolean {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
 
     private fun reachLimit(ctx: Context, s: Settings, p: SharedPreferences, level: Int, now: Long) {
