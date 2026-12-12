@@ -2,6 +2,9 @@ name: Build APK
 
 on:
   push:
+    # Only build AppPilot for changes on main, to save Actions minutes.
+    # Other branches can still be built by hand from the Actions tab (Run workflow).
+    branches: [main]
     # Battery Sleuth has its own workflow; changes to it alone don't rebuild AppPilot.
     paths-ignore:
       - 'battery-sleuth/**'
