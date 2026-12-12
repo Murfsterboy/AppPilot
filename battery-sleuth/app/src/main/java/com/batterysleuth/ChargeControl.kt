@@ -107,7 +107,7 @@ object ChargeControl {
         val endCounter = p.getLong("lastCounter", 0L)
         if (startCounter > 0 && endCounter > startCounter && endLevel - startLevel >= 30) {
             val mah = (endCounter - startCounter) / 1000.0 / ((endLevel - startLevel) / 100.0)
-            if (mah in 1000.0..15000.0) Db.get(ctx).addHealth(now, mah.toInt())
+            if (mah in 1000.0..15000.0) Db.get(ctx).addHealth(now, kotlin.math.round(mah).toInt())
         }
         p.edit().putBoolean("active", false).putBoolean("full", false).apply()
     }

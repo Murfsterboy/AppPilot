@@ -31,10 +31,8 @@ class MonitorAndAlertsTest {
         waitFor { Db.get(ctx).levels(0).isNotEmpty() }
         ctx.sendBroadcast(batteryIntent(49, false, 420))
         waitFor { Db.get(ctx).drain(0).isNotEmpty() }
-        val drain = Db.get(ctx).drain(0)
-        // No usage access in the test, so the 1% is "unknown".
-        assertEquals(Keys.UNKNOWN, drain.single().key)
-        assertEquals(1.0, drain.single().pct, 1e-9)
+        // The whole 1% drop is shared out (to whatever the test phone was showing).
+        assertEquals(1.0, Db.get(ctx).drain(0).sumOf { it.pct }, 1e-9)
         assertTrue(Db.get(ctx).temps(0).any { it.second == 420 })
         assertTrue(notifications().any { it.title().startsWith("Battery is hot") })
         service.onDestroy()

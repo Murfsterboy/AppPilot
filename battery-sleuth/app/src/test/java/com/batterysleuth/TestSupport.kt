@@ -8,10 +8,10 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
-import androidx.test.core.app.ApplicationProvider
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 
-val ctx: Context get() = ApplicationProvider.getApplicationContext()
+val ctx: Context get() = RuntimeEnvironment.getApplication()
 
 /** Waits for background work, running the main thread's queue, until [cond] holds. */
 fun waitFor(timeoutMs: Long = 5000, cond: () -> Boolean) {

@@ -3,7 +3,6 @@ package com.batterysleuth
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
-import com.sun.net.httpserver.HttpServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -14,41 +13,25 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowNetworkCapabilities
-import java.net.InetSocketAddress
-import java.util.Collections
 
 /** The charge limit, against a stand-in Home Assistant server. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ChargeControlTest {
-    private lateinit var server: HttpServer
-    private val calls: MutableList<String> = Collections.synchronizedList(ArrayList())
-    @Volatile private var plugState = "off"
+    private lateinit var server: FakeHomeAssistant
+    private val calls get() = server.calls
+    private var plugState: String
+        get() = server.plugState
+        set(v) { server.plugState = v }
     private var now = 1_800_000_000_000L
 
     @Before fun setUp() {
         Db.resetForTests()
-        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/") { ex ->
-            val body = ex.requestBody.bufferedReader().readText()
-            val auth = ex.requestHeaders.getFirst("Authorization")
-            calls += "${ex.requestMethod} ${ex.requestURI.path} $body $auth"
-            val reply = when {
-                ex.requestURI.path.endsWith("/turn_off") -> { plugState = "off"; "[]" }
-                ex.requestURI.path.endsWith("/turn_on") -> { plugState = "on"; "[]" }
-                ex.requestURI.path == "/api/states/switch.charger" ->
-                    """{"state":"$plugState","attributes":{"friendly_name":"Phone charger"}}"""
-                else -> null
-            }
-            val bytes = (reply ?: "not found").toByteArray()
-            ex.sendResponseHeaders(if (reply != null) 200 else 404, bytes.size.toLong())
-            ex.responseBody.use { it.write(bytes) }
-        }
-        server.start()
+        server = FakeHomeAssistant()
     }
 
     @After fun tearDown() {
-        server.stop(0)
+        server.stop()
         Db.resetForTests()
     }
 
@@ -56,7 +39,7 @@ class ChargeControlTest {
         limitOn = true
         limit = 80
         if (ha) {
-            haUrl = "127.0.0.1:${server.address.port}"   // no http://, as people often type it
+            haUrl = "127.0.0.1:${server.port}"   // no http://, as people often type it
             haToken = "secret-token"
             haEntity = "switch.charger"
         }
@@ -101,7 +84,7 @@ class ChargeControlTest {
 
     @Test fun warnsOnceAndRetriesWhenHomeAssistantIsDown() {
         configure()
-        server.stop(0)
+        server.stop()
         battery(60, true)
         battery(80, true)
         assertTrue(notifications().any { it.title() == "Charged to 80%: unplug now" })
