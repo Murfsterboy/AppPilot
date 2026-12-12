@@ -64,5 +64,9 @@
         <receiver
             android:name=".ReportReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".SmartChargeReceiver"
+            android:exported="false" />
     </application>
 </manifest>

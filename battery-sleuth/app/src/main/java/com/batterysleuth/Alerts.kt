@@ -24,6 +24,7 @@ object Alerts {
     private const val ID_HEAT = 11
     const val ID_CHARGE = 12
     private const val ID_REPORT = 13
+    private const val ID_SMART = 14
 
     private const val ALERT_GAP = 2 * HOUR
 
@@ -86,6 +87,14 @@ object Alerts {
                 Intent(ctx, MonitorService::class.java).setAction(MonitorService.ACTION_CHARGE_FULL),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
         post(ctx, ID_CHARGE, if (loud) CH_CHARGE else CH_CHARGE_QUIET, title, text, action = action)
+    }
+
+    fun smart(ctx: Context, title: String, text: String, loud: Boolean, offerChargeNow: Boolean) {
+        val action = if (!offerChargeNow) null else Notification.Action.Builder(null, "Charge now",
+            PendingIntent.getForegroundService(ctx, 3,
+                Intent(ctx, MonitorService::class.java).setAction(MonitorService.ACTION_CHARGE_NOW),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
+        post(ctx, ID_SMART, if (loud) CH_CHARGE else CH_CHARGE_QUIET, title, text, action = action)
     }
 
     fun cancelCharge(ctx: Context) {

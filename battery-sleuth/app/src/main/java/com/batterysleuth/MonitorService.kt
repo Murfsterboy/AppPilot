@@ -92,7 +92,10 @@ class MonitorService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_CHARGE_FULL) exec.execute { ChargeControl.chargeToFull(this) }
+        when (intent?.action) {
+            ACTION_CHARGE_FULL -> exec.execute { ChargeControl.chargeToFull(this) }
+            ACTION_CHARGE_NOW -> exec.execute { SmartCharge.start(this, System.currentTimeMillis(), "now") }
+        }
         return START_STICKY
     }
 
@@ -186,6 +189,7 @@ class MonitorService : Service() {
 
     companion object {
         const val ACTION_CHARGE_FULL = "com.batterysleuth.CHARGE_FULL"
+        const val ACTION_CHARGE_NOW = "com.batterysleuth.CHARGE_NOW"
         private const val NOTIFICATION_ID = 1
         private const val KEEP_DAYS = 31
         private const val SAMPLE_MS = 30_000L

@@ -34,6 +34,11 @@ class Settings(ctx: Context) {
     /** Switch the plug on whenever the battery is low and we're home, not only after we switched it off. */
     var resumeAtHome: Boolean get() = b("resumeAtHome", false); set(v) = put("resumeAtHome", v)
 
+    /** Overnight charging timed to the next alarm. */
+    var smartOvernight: Boolean get() = b("smartOvernight", false); set(v) = put("smartOvernight", v)
+    /** Plugging in at or after this hour (until 4 am) counts as overnight. */
+    var smartFromHour: Int get() = i("smartFromHour", 21); set(v) = put("smartFromHour", v)
+
     /** The battery's original capacity in mAh, if the user entered it (0 = detect automatically). */
     var designMah: Int get() = i("designMah", 0); set(v) = put("designMah", v)
 

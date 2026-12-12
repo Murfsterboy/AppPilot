@@ -212,7 +212,11 @@ class MainActivity : Activity() {
         }
         val s = Settings(this)
         limitText.visibility = if (s.limitOn) View.VISIBLE else View.GONE
-        limitText.text = "Charge limit ${s.limit}%" +
+        limitText.text = if (SmartCharge.isWaiting(this)) {
+            val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+            "Charging will start at ${fmt.format(java.util.Date(SmartCharge.startAt(this)))} " +
+                "for your ${fmt.format(java.util.Date(SmartCharge.alarmAt(this)))} alarm"
+        } else "Charge limit ${s.limit}%" +
             if (s.haConfigured) " · switches off your smart plug" else " · reminds you to unplug"
     }
 

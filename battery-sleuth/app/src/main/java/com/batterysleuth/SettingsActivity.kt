@@ -16,6 +16,7 @@ class SettingsActivity : Activity() {
     private lateinit var s: Settings
     private lateinit var limitBox: LinearLayout
     private lateinit var resumeBox: LinearLayout
+    private lateinit var smartBox: LinearLayout
     private lateinit var haResult: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -102,6 +103,25 @@ class SettingsActivity : Activity() {
                 "ready. Use your home address (like http://192.168.1.105:8123) so this only happens at home. " +
                 "Only use this with the phone charger's own plug.",
             s.resumeAtHome) { s.resumeAtHome = it }, lp(top = 12))
+
+        limitBox.addView(switchRow("Time overnight charging to my alarm",
+            "When you plug in at night, Battery Sleuth keeps the plug off and switches it on just in time " +
+                "to reach your limit about 30 minutes before your next alarm (from your Clock app). Needs Home Assistant.",
+            s.smartOvernight) {
+            s.smartOvernight = it
+            smartBox.visibility = if (it) View.VISIBLE else View.GONE
+        }, lp(top = 16))
+        smartBox = vbox().apply { visibility = if (s.smartOvernight) View.VISIBLE else View.GONE }
+        limitBox.addView(smartBox)
+        smartBox.addView(label("Counts as overnight if plugged in after", 15f), lp(top = 4))
+        smartBox.addView(chips(listOf(19 to "7 pm", 20 to "8 pm", 21 to "9 pm", 22 to "10 pm", 23 to "11 pm"),
+            s.smartFromHour) { s.smartFromHour = it }, lp(top = 8))
+        val smartInfo = note("")
+        smartBox.addView(smartInfo, lp(top = 8))
+        exec.execute {
+            val text = SmartCharge.describe(this, System.currentTimeMillis())
+            main.post { smartInfo.text = text }
+        }
 
         limitBox.addView(note("Tip: many Samsung phones can also stop at 80% by themselves: Settings › " +
             "Battery › Battery protection. If yours has it, you may not need the smart plug at all."), lp(top = 16))

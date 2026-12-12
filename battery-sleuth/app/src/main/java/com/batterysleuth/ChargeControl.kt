@@ -28,6 +28,9 @@ object ChargeControl {
                     .putInt("lastLevel", level).putLong("lastCounter", counter)
                     .putBoolean("done", false).putBoolean("warned", false)
                     .apply()
+                // Overnight with an alarm set? Then wait and charge just in time.
+                if (!p.getBoolean("full", false) && !SmartCharge.isWaiting(ctx) &&
+                    now >= p.getLong("skipPlanUntil", 0L) && SmartCharge.maybeDefer(ctx, level, now)) return
             } else if (level != p.getInt("lastLevel", -1)) {
                 p.edit().putInt("lastLevel", level).putLong("lastCounter", chargeCounter(ctx)).apply()
             }
@@ -36,6 +39,11 @@ object ChargeControl {
             }
         } else {
             if (active) endSession(ctx, p, now)
+            if (SmartCharge.isWaiting(ctx)) {
+                // Waiting to charge just in time for the alarm: only step in if the battery gets low.
+                SmartCharge.checkFailsafe(ctx, level, now)
+                return
+            }
             if (s.limitOn && s.resumeOn && s.haConfigured && level <= s.resumeLevel) resume(ctx, s, p, level, now)
         }
     }
@@ -58,7 +66,7 @@ object ChargeControl {
             return
         }
         if (HomeAssistant.turn(s, true) == null) {
-            p.edit().putBoolean("weTurnedOff", false).apply()
+            p.edit().putBoolean("weTurnedOff", false).putLong("skipPlanUntil", now + 30 * MINUTE).apply()
             if (ourOff) {
                 Alerts.charge(ctx, "Charger switched back on at $level%",
                     "Home Assistant switched the charger on. It'll switch off again at ${s.limit}%.",
@@ -116,7 +124,7 @@ object ChargeControl {
     fun chargeToFull(ctx: Context) {
         val s = Settings(ctx)
         val p = prefs(ctx)
-        p.edit().putBoolean("full", true).apply()
+        p.edit().putBoolean("full", true).putLong("skipPlanUntil", System.currentTimeMillis() + 30 * MINUTE).apply()
         Alerts.cancelCharge(ctx)
         if (s.haConfigured && p.getBoolean("weTurnedOff", false)) {
             if (HomeAssistant.turn(s, true) == null) p.edit().putBoolean("weTurnedOff", false).apply()
