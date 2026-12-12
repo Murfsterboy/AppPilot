@@ -216,5 +216,11 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "sleuth.db", 
         fun get(ctx: Context): Db = instance ?: synchronized(this) {
             instance ?: Db(ctx.applicationContext).also { instance = it }
         }
+
+        /** For tests: forget the open database so the next test gets a fresh one. */
+        internal fun resetForTests() = synchronized(this) {
+            instance?.close()
+            instance = null
+        }
     }
 }
